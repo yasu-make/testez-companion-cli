@@ -1,4 +1,5 @@
 use axum::{
+    extract::DefaultBodyLimit,
     routing::{get, post},
     Router,
 };
@@ -100,10 +101,15 @@ async fn main() {
         }
     });
 
+    const RESULTS_BODY_LIMIT: usize = 64 * 1024 * 1024;
+
     let app = Router::new()
         .route("/poll", get(api::poll))
         .route("/logs", post(api::logs))
         .route("/results", post(api::results))
+        // axum's default 2 MB body limit rejects large result trees (~1 KB per test; a 2,100-test
+        // run is ~2.3 MB) with 413, which the plugin then misreports as a single TestEZ failure.
+        .layer(DefaultBodyLimit::max(RESULTS_BODY_LIMIT))
         .with_state(state);
 
     let addr = SocketAddr::from(([127, 0, 0, 1], 28859));
