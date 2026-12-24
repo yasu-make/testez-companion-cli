@@ -304,6 +304,17 @@ jobs:
         run: |
           # Remove the granular manifests
           rm -f artifacts/*-dist-manifest.json
+      # Older tags rebuilt via workflow_dispatch predate the bundled plugin.
+      - name: Build Studio plugin with Rojo 7.7.0
+        if: hashFiles('plugin/default.project.json') != ''
+        shell: bash
+        run: |
+          curl -fsSL https://github.com/rojo-rbx/rojo/releases/download/v7.7.0/rojo-7.7.0-linux-x86_64.zip -o rojo.zip
+          echo "22503e5839864f9d7c2171c48b536fc229f2cc4d8774c9cc149f60941d864073  rojo.zip" | sha256sum -c -
+          unzip rojo.zip rojo
+          chmod +x rojo
+          ./rojo build plugin -o artifacts/TestEZ_Companion.rbxm
+          test -s artifacts/TestEZ_Companion.rbxm
       - name: Create GitHub Release
         uses: ncipollo/release-action@v1
         with:

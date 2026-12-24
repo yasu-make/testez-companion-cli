@@ -1,8 +1,9 @@
 [package]
 name = "testez-companion-cli"
-version = "0.1.7"
+version = "0.1.8"
 edition = "2021"
 license = "MIT"
+exclude = ["/plugin/", "/dist-local/"]
 authors = ["Jack Taylor <j@jackt.io>"]
 description = "CLI for TestEZ Companion"
 repository = "https://github.com/jacktabscode/testez-companion-cli"

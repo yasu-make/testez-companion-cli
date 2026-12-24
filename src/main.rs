@@ -15,7 +15,7 @@ use place::{
 use state::AppState;
 use std::{
     io::{stdin, IsTerminal},
-    net::SocketAddr,
+    net::{Ipv4Addr, Ipv6Addr, TcpListener},
     process::exit,
     sync::Arc,
     time::Duration,
@@ -35,6 +35,8 @@ mod testez;
 
 /// Exit code for no places, empty `--list`, or `--place` match errors.
 const EXIT_SELECTION: i32 = 2;
+const EXIT_SERVER: i32 = 3;
+const PORT: u16 = 28859;
 
 #[derive(Parser, Debug)]
 #[command(
@@ -43,7 +45,8 @@ const EXIT_SELECTION: i32 = 2;
         0  Success (--list found places, or tests passed)\n  \
         1  Tests ran and one or more failed\n  \
         2  No places checked in, --list was empty, --place did not uniquely match,\n     \
-           or interactive selection failed (non-TTY / prompt error)"
+           or interactive selection failed (non-TTY / prompt error)\n  \
+        3  Local server failed to start or run"
 )]
 struct Cli {
     /// Only print failing tests (existing behavior)
@@ -87,6 +90,11 @@ async fn main() {
         json: cli.json,
     });
 
+    let (ipv4, ipv6) = bind_loopback(PORT).unwrap_or_else(|error| {
+        eprintln!("Cannot listen on 127.0.0.1:{PORT}: {error}");
+        exit(EXIT_SERVER);
+    });
+
     let state_clone = Arc::clone(&state);
     spawn(async move {
         run_place_flow(Arc::clone(&state_clone), cli).await;
@@ -112,11 +120,35 @@ async fn main() {
         .layer(DefaultBodyLimit::max(RESULTS_BODY_LIMIT))
         .with_state(state);
 
-    let addr = SocketAddr::from(([127, 0, 0, 1], 28859));
-    axum_server::bind(addr)
+    if let Some(listener) = ipv6 {
+        let service = app.clone().into_make_service();
+        spawn(async move {
+            if let Err(error) = axum_server::from_tcp(listener).serve(service).await {
+                eprintln!("IPv6 server stopped on [::1]:{PORT}: {error}. Continuing on IPv4.");
+            }
+        });
+    }
+
+    if let Err(error) = axum_server::from_tcp(ipv4)
         .serve(app.into_make_service())
         .await
-        .unwrap();
+    {
+        eprintln!("Server failed on 127.0.0.1:{PORT}: {error}");
+        exit(EXIT_SERVER);
+    }
+}
+
+fn bind_loopback(port: u16) -> std::io::Result<(TcpListener, Option<TcpListener>)> {
+    let ipv4 = TcpListener::bind((Ipv4Addr::LOCALHOST, port))?;
+    let port = ipv4.local_addr()?.port();
+    let ipv6 = match TcpListener::bind((Ipv6Addr::LOCALHOST, port)) {
+        Ok(listener) => Some(listener),
+        Err(error) => {
+            eprintln!("Cannot listen on [::1]:{port}: {error}. Continuing on IPv4.");
+            None
+        }
+    };
+    Ok((ipv4, ipv6))
 }
 
 async fn run_place_flow(state: Arc<AppState>, cli: Cli) {
@@ -388,6 +420,31 @@ fn inquire_place(state: Arc<AppState>) -> String {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn listeners_use_only_loopback_and_the_same_port() {
+        let (ipv4, ipv6) = bind_loopback(0).unwrap();
+        let addr = ipv4.local_addr().unwrap();
+        assert_eq!(addr.ip(), Ipv4Addr::LOCALHOST);
+        if let Some(listener) = ipv6 {
+            let other = listener.local_addr().unwrap();
+            assert_eq!(other.ip(), Ipv6Addr::LOCALHOST);
+            assert_eq!(other.port(), addr.port());
+        }
+        let error = bind_loopback(addr.port()).unwrap_err();
+        assert_eq!(error.kind(), std::io::ErrorKind::AddrInUse);
+    }
+
+    #[test]
+    fn busy_ipv6_port_keeps_ipv4_available() {
+        let Ok(occupied) = TcpListener::bind((Ipv6Addr::LOCALHOST, 0)) else {
+            return;
+        };
+        let port = occupied.local_addr().unwrap().port();
+        let (ipv4, ipv6) = bind_loopback(port).unwrap();
+        assert!(ipv6.is_none());
+        assert_eq!(ipv4.local_addr().unwrap().port(), port);
+    }
 
     #[test]
     fn parses_agent_flags() {
