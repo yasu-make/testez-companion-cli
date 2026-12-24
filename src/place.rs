@@ -218,9 +218,7 @@ mod tests {
     #[test]
     fn guid_is_immediate() {
         let places = vec![place("guid-a", "Lobby", 1), place("guid-b", "Arena", 2)];
-        let matched = immediate_place_match(&places, "guid-a")
-            .unwrap()
-            .unwrap();
+        let matched = immediate_place_match(&places, "guid-a").unwrap().unwrap();
         assert_eq!(matched.guid, "guid-a");
     }
 
