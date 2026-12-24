@@ -52,6 +52,10 @@ on:
         required: true
         type: string
 
+# Use the same cargo-dist binaries on GitHub when the default Axo host rate-limits CI.
+env:
+  INSTALLER_DOWNLOAD_URL: https://github.com/axodotdev/cargo-dist/releases/download/v0.13.2
+
 jobs:
   # Run 'cargo dist plan' (or host) to determine what tasks we need to do
   plan:
@@ -155,7 +159,14 @@ jobs:
         with:
           key: ${{ join(matrix.targets, '-') }}
       - name: Install cargo-dist
+        if: runner.os != 'Windows'
         run: ${{ matrix.install_dist }}
+      - name: Install cargo-dist on Windows
+        if: runner.os == 'Windows'
+        shell: pwsh
+        run: |
+          Invoke-WebRequest "$env:INSTALLER_DOWNLOAD_URL/cargo-dist-installer.ps1" -OutFile "$env:RUNNER_TEMP/install-dist.ps1"
+          & "$env:RUNNER_TEMP/install-dist.ps1" -ArtifactDownloadUrl $env:INSTALLER_DOWNLOAD_URL
       # Get the dist-manifest
       - name: Fetch local artifacts
         uses: actions/download-artifact@v4
